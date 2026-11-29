@@ -68,7 +68,6 @@ def insert_track(source=None, title=None, artist=None, album=None, duration=None
     conn.close()
     return track_from_row(row)
 
-
 @DB.route("/api/tracks", methods=["GET"])
 def api_tracks_list():
     conn = get_db()
@@ -130,6 +129,17 @@ def api_tracks_upload():
         data=data,
     )
     return jsonify(track), 201
+
+
+@DB.route("/api/tracks", methods=["DELETE"])
+def api_tracks_delete_all():
+    conn = get_db()
+    count = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+    conn.execute("DELETE FROM tracks")
+    conn.execute("DELETE FROM sqlite_sequence WHERE name='tracks'")
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "deleted": count})
 
 
 @DB.route("/api/tracks/<int:track_id>", methods=["DELETE"])

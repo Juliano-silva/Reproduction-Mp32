@@ -5,25 +5,22 @@
 // OLED
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
-#define OLED_RESET -1
+#define OLED_RESET -1 // 
 #define OLED_ADDRESS 0x3C
 
-#define OLED_SDA 13
-#define OLED_SCL 14
+// Display OLED
+#define OLED_SDA 14
+#define OLED_SCL 13
 
 // I2S - AMPLIFICADOR
-#define I2S_BCLK 5
-#define I2S_LRC  18
-#define I2S_DOUT 19
+#define I2S_BCLK 33
+#define I2S_LRC  32
+#define I2S_DOUT 25
 
 // Controlador dos botões
-#define BUTTON_PIN      25
+#define PAUSE_BUTTON_PIN 12
 #define NEXT_BUTTON_PIN 26
 #define PREV_BUTTON_PIN 27
 
+// Poteciometro
 #define VOLUME_POT_PIN 34
-
-// LEDs
-#define LED_GREEN_PIN   2
-#define LED_YELLOW_PIN  4
-#define LED_RED_PIN     16

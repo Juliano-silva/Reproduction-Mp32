@@ -61,17 +61,12 @@ filesInput.addEventListener("change", async (event) => {
             if (!response.ok) {
                 throw new Error(data.error || "Falha no upload.");
             }
-            tracks.push(data);
         } catch (error) {
             console.error(error);
         }
     }
 
-    renderPlaylist();
-
-    if (currentIndex === -1 && tracks.length) {
-        loadTrack(0);
-    }
+    await loadTracksFromDb();
 
     filesInput.value = "";
 });
@@ -306,11 +301,9 @@ if (addLinkButton) {
                 throw new Error(saved.error || "Falha ao salvar link.");
             }
 
-            tracks.push(saved);
-
-            renderPlaylist();
-
-            if (currentIndex === -1 && tracks.length) {
+            const wasEmpty = currentIndex === -1;
+            await loadTracksFromDb();
+            if (wasEmpty && tracks.length) {
                 loadTrack(tracks.length - 1);
             }
 
@@ -325,5 +318,27 @@ if (addLinkButton) {
     });
 }
 
-loadTracksFromDb();
 
+const dropAllButton = document.getElementById("dropAll");
+if (dropAllButton) {
+    dropAllButton.addEventListener("click", async () => {
+        if (!confirm("Remover todas as faixas?")) return;
+        try {
+            const response = await fetch("/api/tracks", { method: "DELETE" });
+            if (!response.ok) {
+                throw new Error("Falha ao remover faixas.");
+            }
+            currentIndex = -1;
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
+            titleElement.textContent = "Nenhuma musica";
+            filenameElement.textContent = "Selecione uma faixa para comecar";
+            await loadTracksFromDb();
+        } catch (error) {
+            console.error(error);
+        }
+    });
+}
+
+loadTracksFromDb();

@@ -1,22 +1,19 @@
+// Bibliotecas
 
 #include <Arduino.h>
 #include "pins.ino"
 #include <Wire.h>
-#include <BluetoothA2DPSink.h>
+#include <BluetoothA2DPSink.h> // Biblioteca resposavel pelas funções nas músicas 
 #include <esp_avrc_api.h>
 #include <ESP_I2S.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-// =================================================
-// OBJETOS
-// =================================================
-
 Adafruit_SSD1306 display(
   SCREEN_WIDTH,
   SCREEN_HEIGHT,
   &Wire,
-  OLED_RESET
+  OLED_RESET // Está em -1 para dizer que não tem um pino de reset
 );
 
 I2SClass i2s;
@@ -29,57 +26,56 @@ BluetoothA2DPSink a2dp_sink(i2s);
 
 char musicTitle[100] = "Aguardando musica";
 char musicArtist[70] = "Desconhecido";
-char musicAlbum[70] = "";
+char musicAlbum[70] = "Sem Album";
 
 uint32_t durationMs = 0;
 uint32_t positionMs = 0;
+unsigned long lastPositionUpdate = 0;
 
 bool bluetoothConnected = false;
-bool isPlaying = false;
+bool isPlaying = false; 
 bool metadataReceived = false;
 bool oledAvailable = false;
 
 int bluetoothPinCode = 0;
 
-// =================================================
-// CONTROLES
-// =================================================
+// Criando Estrutura do Botão 
 
 struct Button {
-  uint8_t pin;
-  bool lastReading;
-  bool stableState;
-  unsigned long lastChange;
+  uint8_t pin; // Definindo o pino
+  bool ultimaLeitura; // Ultima leitura para verificar quando mudar
+  bool estado; // Estado atual do Botão
+  unsigned long lastUpdate; // Ultima vez que ele Atualizou
 };
 
-Button playButton = {BUTTON_PIN, HIGH, HIGH, 0};
+Button playButton = {PAUSE_BUTTON_PIN, HIGH, HIGH, 0};
 Button nextButton = {NEXT_BUTTON_PIN, HIGH, HIGH, 0};
 Button prevButton = {PREV_BUTTON_PIN, HIGH, HIGH, 0};
 
+
+// Valores do Potenciometro para a Leitura
 int lastVolume = -1;
 unsigned long lastVolumeRead = 0;
 unsigned long lastDisplayUpdate = 0;
 
-// =================================================
-// BOTAO COM DEBOUNCE
-// =================================================
 
+// Função para Quando o Botão for preencionado ele mudar o estado
 bool buttonPressed(Button &button) {
 
   bool reading = digitalRead(button.pin);
 
-  if (reading != button.lastReading) {
-    button.lastChange = millis();
-    button.lastReading = reading;
+  if (reading != button.ultimaLeitura) {
+    button.lastUpdate = millis();
+    button.ultimaLeitura = reading;
   }
 
-  if (millis() - button.lastChange >= 50) {
+  if (millis() - button.lastUpdate >= 50) {
 
-    if (reading != button.stableState) {
+    if (reading != button.estado) {
 
-      button.stableState = reading;
+      button.estado = reading;
 
-      if (button.stableState == LOW) {
+      if (button.estado == LOW) {
         return true;
       }
     }
@@ -97,7 +93,6 @@ void formatTime(
   char *buffer,
   size_t size
 ) {
-
   uint32_t seconds = milliseconds / 1000;
 
   snprintf(
@@ -109,22 +104,17 @@ void formatTime(
   );
 }
 
-// =================================================
 // METADADOS BLUETOOTH AVRCP
-// =================================================
+// Essa é a parte mais importante do projeto é aqui que ele faz a comunicação com o Python
+// me retornando todas as informações
 
 void metadataCallback(uint8_t id, const uint8_t *text) {
-
   if (text == nullptr) return;
 
   const char *value = (const char *)text;
 
   metadataReceived = true;
-
-  Serial.printf(
-    "Metadata recebida: %s\n",
-    value
-  );
+  Serial.printf("Metadata recebida: %s\n",value);
 
   switch (id) {
 
@@ -178,10 +168,8 @@ void metadataCallback(uint8_t id, const uint8_t *text) {
   }
 }
 
-// =================================================
-// ESTADO DA REPRODUCAO
-// =================================================
-
+// ESTADO DA REPRODUCAO e as Mudaças que o botão pode fazer 
+// esses aqui em baixo são apenas para o botão de Play/Pause
 void playbackCallback(esp_avrc_playback_stat_t status) {
 
   switch (status) {
@@ -189,6 +177,7 @@ void playbackCallback(esp_avrc_playback_stat_t status) {
     case ESP_AVRC_PLAYBACK_PLAYING:
 
       isPlaying = true;
+      lastPositionUpdate = millis();
       Serial.println("Musica reproduzindo");
 
       break;
@@ -196,6 +185,7 @@ void playbackCallback(esp_avrc_playback_stat_t status) {
     case ESP_AVRC_PLAYBACK_PAUSED:
 
       isPlaying = false;
+      lastPositionUpdate = 0;
       Serial.println("Musica pausada");
 
       break;
@@ -204,6 +194,7 @@ void playbackCallback(esp_avrc_playback_stat_t status) {
 
       isPlaying = false;
       positionMs = 0;
+      lastPositionUpdate = 0;
 
       Serial.println("Musica parada");
 
@@ -219,7 +210,6 @@ void playbackCallback(esp_avrc_playback_stat_t status) {
 // =================================================
 
 void positionCallback(uint32_t position) {
-
   positionMs = position;
 }
 
@@ -259,22 +249,7 @@ void connectionCallback(bool connected) {
   }
 }
 
-// =================================================
-// PIN CODE BLUETOOTH
-// =================================================
-
-void pinCodeCallback(int pin_code) {
-
-  if (pin_code != 0) {
-    bluetoothPinCode = pin_code;
-  }
-
-  Serial.printf("Senha Bluetooth: %d\n", bluetoothPinCode);
-}
-
-// =================================================
-// OLED
-// =================================================
+// Aqui é como ficou desenhado o conteudo que aparecia no Display Oled
 
 void updateDisplay() {
 
@@ -359,13 +334,7 @@ void updateDisplay() {
       progressWidth = 126;
     }
 
-    display.fillRect(
-      1,
-      59,
-      progressWidth,
-      3,
-      SSD1306_WHITE
-    );
+    display.fillRect(1,59,progressWidth,3,SSD1306_WHITE);
   }
 
   display.display();
@@ -424,17 +393,6 @@ void previousTrack() {
 }
 
 // =================================================
-// LEDS DE STATUS
-// =================================================
-
-void updateLeds() {
-
-  digitalWrite(LED_RED_PIN, bluetoothConnected ? LOW : HIGH);
-  digitalWrite(LED_YELLOW_PIN, (bluetoothConnected && !isPlaying) ? HIGH : LOW);
-  digitalWrite(LED_GREEN_PIN, (bluetoothConnected && isPlaying) ? HIGH : LOW);
-}
-
-// =================================================
 // CONTROLE DE VOLUME
 // =================================================
 
@@ -454,9 +412,11 @@ void updateVolume() {
 
     lastVolume = volume;
 
-    a2dp_sink.set_volume((uint8_t)volume);
+    if (bluetoothConnected) {
+      a2dp_sink.set_volume((uint8_t)volume);
+    }
 
-    Serial.printf("Volume: %d/127\n", volume);
+    Serial.printf("Volume: %d/127 (BT=%s)\\n", volume, bluetoothConnected ? "sim" : "nao");
   }
 }
 
@@ -470,9 +430,10 @@ void setup() {
 
   delay(500);
 
+
   Serial.println();
   Serial.println("================================");
-  Serial.println("ESP32 MUSIC PLAYER");
+  Serial.println(" Reproduction32 ");
   Serial.println("INICIALIZANDO...");
   Serial.println("================================");
 
@@ -480,15 +441,9 @@ void setup() {
   // BOTOES
   // -----------------------------------------------
 
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(PAUSE_BUTTON_PIN, INPUT_PULLUP);
   pinMode(NEXT_BUTTON_PIN, INPUT_PULLUP);
   pinMode(PREV_BUTTON_PIN, INPUT_PULLUP);
-
-  pinMode(LED_GREEN_PIN, OUTPUT);
-  pinMode(LED_YELLOW_PIN, OUTPUT);
-  pinMode(LED_RED_PIN, OUTPUT);
-
-  updateLeds();
 
   // -----------------------------------------------
   // POTENCIOMETRO
@@ -500,43 +455,13 @@ void setup() {
   // OLED
   // -----------------------------------------------
 
-  auto scanI2C = [&]() -> bool {
-    bool found = false;
-    Serial.println("Escaneando I2C...");
-    for (uint8_t addr = 1; addr < 127; addr++) {
-      Wire.beginTransmission(addr);
-      if (Wire.endTransmission() == 0) {
-        Serial.printf("Dispositivo I2C encontrado: 0x%02X\n", addr);
-        found = true;
-      }
-    }
-    if (!found) {
-      Serial.println("Nenhum dispositivo I2C encontrado.");
-    }
-    return found;
-  };
-
   Wire.begin(OLED_SDA, OLED_SCL);
-  bool foundDevice = scanI2C();
+  delay(50);
 
-  // Se nada for encontrado, tenta inverter SDA/SCL
-  if (!foundDevice) {
-    Serial.println("Tentando inverter SDA/SCL...");
-    Wire.begin(OLED_SCL, OLED_SDA);
-    foundDevice = scanI2C();
-  }
-
-  // Tenta enderecos comuns do SSD1306
   if (display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     oledAvailable = true;
   } else if (display.begin(SSD1306_SWITCHCAPVCC, 0x3D)) {
     oledAvailable = true;
-  }
-
-  if (!oledAvailable) {
-    Serial.println("ERRO: OLED nao encontrado!");
-  } else {
-    Serial.println("OLED iniciado com sucesso!");
   }
 
   if (oledAvailable) {
@@ -587,8 +512,6 @@ void setup() {
     }
   }
 
-  Serial.println("I2S iniciado com sucesso!");
-
   // -----------------------------------------------
   // CALLBACKS AVRCP
   // -----------------------------------------------
@@ -600,44 +523,22 @@ void setup() {
     ESP_AVRC_MD_ATTR_PLAYING_TIME
   );
 
-  a2dp_sink.set_avrc_metadata_callback(
-    metadataCallback
-  );
-
-  a2dp_sink.set_avrc_rn_playstatus_callback(
-    playbackCallback
-  );
-
-  a2dp_sink.set_avrc_rn_play_pos_callback(
-    positionCallback,
-    1
-  );
-
-  a2dp_sink.set_avrc_connection_state_callback(
-    connectionCallback
-  );
-
-  // -----------------------------------------------
-  // BLUETOOTH + AUDIO
-  // -----------------------------------------------
+  a2dp_sink.set_avrc_metadata_callback(metadataCallback);
+  a2dp_sink.set_avrc_rn_playstatus_callback(playbackCallback);
+  a2dp_sink.set_avrc_rn_play_pos_callback(positionCallback,1);
+  a2dp_sink.set_avrc_connection_state_callback(connectionCallback);
 
   Serial.println("Iniciando Bluetooth A2DP...");
-
   a2dp_sink.activate_pin_code(true);
-  a2dp_sink.set_on_pin_code_request(pinCodeCallback);
 
   // O I2SClass sera utilizado como saida de audio.
-  // Nao desativar set_output_active!
 
-  a2dp_sink.start("ESP32 MUSIC PLAYER");
-
+  a2dp_sink.start("Reproduction32"); // Nome do nosso dispositivo
   Serial.println("Bluetooth aguardando conexao!");
 
 }
 
-// =================================================
 // COMANDO SERIAL (META|titulo|artista|duracao_ms)
-// =================================================
 
 void handleSerialCommand(const String &command) {
 
@@ -673,22 +574,15 @@ void handleSerialCommand(const String &command) {
 // =================================================
 
 void loop() {
-
-  // COMANDO SERIAL
   while (Serial.available()) {
-
     static String serialBuffer;
-
     char c = (char)Serial.read();
 
     if (c == '\n') {
 
       serialBuffer.trim();
 
-      if (serialBuffer.length() > 0) {
-        handleSerialCommand(serialBuffer);
-      }
-
+      if (serialBuffer.length() > 0) {handleSerialCommand(serialBuffer);}
       serialBuffer = "";
 
     } else if (c != '\r') {
@@ -698,40 +592,39 @@ void loop() {
   }
 
   // PLAY / PAUSE
-
-  if (buttonPressed(playButton)) {
-
-    togglePlayback();
-  }
+  if (buttonPressed(playButton)) {togglePlayback();}
 
   // PROXIMA FAIXA
 
-  if (buttonPressed(nextButton)) {
-
-    nextTrack();
-  }
+  if (buttonPressed(nextButton)) {nextTrack();}
 
   // FAIXA ANTERIOR
-
-  if (buttonPressed(prevButton)) {
-
-    previousTrack();
-  }
+  if (buttonPressed(prevButton)) {previousTrack();}
 
   // VOLUME
 
   updateVolume();
 
-  // LEDS
+  // POSICAO LOCAL DA MUSICA
 
-  updateLeds();
+  if (isPlaying && durationMs > 0 && lastPositionUpdate > 0) {
+    unsigned long now = millis();
 
+    if (now - lastPositionUpdate >= 1000) {
+
+      positionMs += (uint32_t)(now - lastPositionUpdate);
+
+      if (positionMs > durationMs) {
+        positionMs = durationMs;
+      }
+
+      lastPositionUpdate = now;
+    }
+  }
   // OLED
 
   if (millis() - lastDisplayUpdate >= 500) {
-
     lastDisplayUpdate = millis();
-
     updateDisplay();
   }
 
